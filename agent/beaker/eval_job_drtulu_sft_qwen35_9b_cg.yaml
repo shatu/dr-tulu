@@ -1,0 +1,73 @@
+# Beaker v2 experiment spec — DR-Tulu agent eval for the drtulu SFT Qwen3.5-9B
+# checkpoint (canonical-CG conversion).
+#
+# Concrete, self-contained spec. Launch with:
+#   ./beaker/submit_eval.sh beaker/eval_job_drtulu_sft_qwen35_9b_cg.yaml
+#   (or: beaker experiment create beaker/eval_job_drtulu_sft_qwen35_9b_cg.yaml -w ai2/general-tool-use)
+#
+# About SEARCH_MODEL: the original SFT checkpoint was saved as
+# Qwen3_5ForCausalLM / model_type=qwen3_5_text, which vLLM does NOT register
+# (only the multimodal Qwen3_5ForConditionalGeneration is). The *_cg copy below
+# wraps the same text weights in the canonical multimodal layout (text weights +
+# Qwen3.5-9B vision tower from hamishivi/Qwen3.5-9B + CG config + the SFT
+# tokenizer/chat-template), so vLLM loads it via the registered CG class. The
+# vision tower is never exercised (text-only inputs). The original checkpoint is
+# left untouched.
+#
+# Topology (run_eval.sh):
+#   GPU 0 -> vLLM search agent  (drtulu_sft_qwen35_9b_v1_..._cg, served by basename)  :30001
+#   GPU 1 -> vLLM browse agent  (Qwen/Qwen3-8B)                                       :30002
+#   (CPU) -> MCP tool backend                                                         :8000
+version: v2
+description: "DR-Tulu eval: drtulu_sft_qwen35_9b_v1 (cg) — simpleqa (10 examples)"
+budget: ai2/oe-omai
+tasks:
+  - name: drtulu-eval-sft-qwen35-9b-cg
+    image:
+      beaker: shashankg/dr-tulu-eval-latest
+    command: ["bash", "-c"]
+    arguments:
+      - bash /stage/agent/beaker/run_eval.sh
+    constraints:
+      cluster:
+        - ai2/saturn
+    datasets:
+      # HF cache (browse model + judge tokenizers) lives here.
+      - mountPath: /weka/nora-default
+        source:
+          weka: nora-default
+      # The converted search checkpoint lives on oe-adapt-default.
+      - mountPath: /weka/oe-adapt-default
+        source:
+          weka: oe-adapt-default
+    resources:
+      gpuCount: 2
+    result:
+      path: /output
+    context:
+      priority: high
+      preemptible: false
+    envVars:
+      - name: TASKS
+        value: "simpleqa"
+      - name: NUM_EXAMPLES
+        value: "10"
+      - name: MAX_CONCURRENT
+        value: "10"
+      - name: SEARCH_MODEL
+        value: "/weka/oe-adapt-default/allennlp/deletable_checkpoint/shashankg/drtulu_sft_qwen35_9b_v1_sanitized_full_reasoning_cg"
+      - name: BROWSE_MODEL
+        value: "Qwen/Qwen3-8B"
+      - name: CONFIG_OVERRIDES
+        value: "use_browse_agent=true,search_agent_max_tool_calls=10,browse_tool_name=jina"
+      - name: HF_HOME
+        value: "/weka/nora-default/shashankg/.cache/huggingface"
+      # ---- API keys (Beaker secrets) ----
+      - name: SERPER_API_KEY
+        secret: shashankg_SERPER_API_KEY
+      - name: S2_API_KEY
+        secret: shashankg_S2_API_KEY
+      - name: JINA_API_KEY
+        secret: shashankg_JINA_API_KEY
+      - name: OPENAI_API_KEY
+        secret: shashankg_OPENAI_API_KEY

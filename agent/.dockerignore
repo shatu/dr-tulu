@@ -1,0 +1,13 @@
+# Keep the Docker build context small and reproducible.
+.venv/
+**/__pycache__/
+*.pyc
+eval_output/
+eval_logs/
+.env
+.git/
+*.log
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+node_modules/

@@ -1,0 +1,60 @@
+# Dockerfile for running DR-Tulu agent evaluations on Beaker.
+#
+# Bakes in the exact environment validated interactively:
+#   - Python 3.10 (+ dev headers, required by vLLM/Triton to JIT-compile cuda_utils.c)
+#   - dr-agent-lib with the vllm extra
+#   - PINNED vllm==0.19.1 / torch==2.10.0+cu128 (the cu128 stack matches the Ai2
+#     cluster driver; the latest vllm pulls torch 2.11/cu130 which is too new)
+#   - a clean litellm==1.86.2 (crawl4ai drags in a broken `unclecode-litellm`
+#     fork that shadows the real package, so we reinstall it last)
+#
+# Build context = the agent/ directory.
+#   docker build -f Dockerfile.eval -t <tag> .
+# (see beaker/build_image.sh)
+
+FROM nvidia/cuda:12.8.1-devel-ubuntu22.04
+
+ARG DEBIAN_FRONTEND=noninteractive
+ENV TZ=America/Los_Angeles \
+    LANG=en_US.UTF-8
+
+# Ubuntu 22.04 ships Python 3.10. python3.10-dev provides Python.h, which Triton
+# needs to compile its CUDA launcher at runtime; build-essential provides gcc.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        python3.10 \
+        python3.10-dev \
+        python3.10-venv \
+        build-essential \
+        git \
+        curl \
+        ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=ghcr.io/astral-sh/uv:0.8.6 /uv /uvx /bin/
+
+WORKDIR /stage/agent
+
+ENV UV_CACHE_DIR=/root/.cache/uv
+
+# Copy the full source, then install (editable install needs the package present).
+COPY . /stage/agent
+
+# Create the venv and install dependencies in the validated order.
+# The uv cache mount keeps wheel downloads (torch/vllm are multi-GB) across
+# rebuilds even though this layer re-runs whenever the source changes.
+RUN --mount=type=cache,target=${UV_CACHE_DIR} \
+    uv venv --python 3.10 .venv \
+    && . .venv/bin/activate \
+    && uv pip install -e . \
+    && uv pip install "vllm==0.19.1" "torch==2.10.0" "torchvision==0.25.0" "torchaudio==2.10.0" \
+        --extra-index-url https://download.pytorch.org/whl/cu128 \
+        --index-strategy unsafe-best-match \
+    && (uv pip uninstall unclecode-litellm || true) \
+    && uv pip install --force-reinstall --no-deps "litellm==1.86.2"
+
+ENV PATH=/stage/agent/.venv/bin:$PATH \
+    PYTHONUNBUFFERED=1
+
+RUN chmod +x /stage/agent/beaker/run_eval.sh
+
+ENTRYPOINT []

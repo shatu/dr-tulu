@@ -1,0 +1,69 @@
+# Beaker v2 experiment spec for DR-Tulu agent evaluation (no mason.py).
+#
+# This is a concrete, self-contained spec: edit the values here and launch with
+#   beaker experiment create beaker/eval_job.yaml -w ai2/general-tool-use
+# (or just run ./beaker/submit_eval.sh, which does exactly that).
+#
+# The container entrypoint is beaker/run_eval.sh, which reads the envVars below,
+# brings up the two vLLM servers + MCP backend, then runs generate-dataset +
+# evaluate.py for each task in TASKS, writing results to /output.
+version: v2
+description: "DR-Tulu eval: simpleqa (10 examples)"
+budget: ai2/oe-omai
+tasks:
+  - name: drtulu-eval
+    image:
+      beaker: shashankg/dr-tulu-eval-latest
+    command: ["bash", "-c"]
+    arguments:
+      - bash /stage/agent/beaker/run_eval.sh
+    constraints:
+      cluster:
+        - ai2/saturn
+    # Weka mount: persists the HuggingFace cache so DR-Tulu-8B / Qwen3-8B are
+    # downloaded once and reused across runs (see HF_HOME below).
+    datasets:
+      - mountPath: /weka/nora-default
+        source:
+          weka: nora-default
+    resources:
+      gpuCount: 2
+    result:
+      path: /output
+    context:
+      priority: high
+      preemptible: false
+    envVars:
+      # ---- eval configuration (consumed by run_eval.sh) ----
+      # TASKS: space-separated benchmarks. Full set:
+      #   "healthbench research_qa genetic_diseases simpleqa 2wiki webwalker"
+      - name: TASKS
+        value: "simpleqa"
+      # NUM_EXAMPLES: an integer, or "final_run" for the full benchmark.
+      - name: NUM_EXAMPLES
+        value: "10"
+      - name: MAX_CONCURRENT
+        value: "10"
+      - name: SEARCH_MODEL
+        value: "rl-research/DR-Tulu-8B"
+      - name: BROWSE_MODEL
+        value: "Qwen/Qwen3-8B"
+      - name: CONFIG_OVERRIDES
+        value: "use_browse_agent=true,search_agent_max_tool_calls=10,browse_tool_name=jina"
+      - name: HF_HOME
+        value: "/weka/nora-default/shashankg/.cache/huggingface"
+      # ---- API keys (Beaker secrets) ----
+      - name: SERPER_API_KEY
+        secret: shashankg_SERPER_API_KEY
+      - name: S2_API_KEY
+        secret: shashankg_S2_API_KEY
+      - name: JINA_API_KEY
+        secret: shashankg_JINA_API_KEY
+      - name: OPENAI_API_KEY
+        secret: shashankg_OPENAI_API_KEY
+      # ---- optional judge keys: needed only for deep_research_bench / sqa_cs_v2 ----
+      # Uncomment (and ensure the secrets exist in your workspace) to score those tasks:
+      # - name: GEMINI_API_KEY
+      #   secret: shashankg_GEMINI_API_KEY
+      # - name: GOOGLE_API_KEY
+      #   secret: shashankg_GOOGLE_API_KEY

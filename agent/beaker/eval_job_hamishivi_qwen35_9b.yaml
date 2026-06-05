@@ -1,0 +1,61 @@
+# Beaker v2 experiment spec — DR-Tulu agent eval for hamishivi/Qwen3.5-9B.
+#
+# Concrete, self-contained spec. Launch with:
+#   ./beaker/submit_eval.sh beaker/eval_job_hamishivi_qwen35_9b.yaml
+#   (or: beaker experiment create beaker/eval_job_hamishivi_qwen35_9b.yaml -w ai2/general-tool-use)
+#
+# Topology (run_eval.sh):
+#   GPU 0 -> vLLM search agent  (hamishivi/Qwen3.5-9B, served as 'Qwen3.5-9B')  :30001
+#   GPU 1 -> vLLM browse agent  (Qwen/Qwen3-8B)                                 :30002
+#   (CPU) -> MCP tool backend                                                   :8000
+# hamishivi/Qwen3.5-9B is a canonical Qwen3_5ForConditionalGeneration checkpoint
+# (loads directly; no conversion needed). HF_HOME points at the weka cache where
+# it is already downloaded, so the container reuses it instead of re-fetching.
+version: v2
+description: "DR-Tulu eval: hamishivi/Qwen3.5-9B — simpleqa (10 examples)"
+budget: ai2/oe-omai
+tasks:
+  - name: drtulu-eval-hamishivi-qwen35-9b
+    image:
+      beaker: shashankg/dr-tulu-eval-latest
+    command: ["bash", "-c"]
+    arguments:
+      - bash /stage/agent/beaker/run_eval.sh
+    constraints:
+      cluster:
+        - ai2/saturn
+    datasets:
+      - mountPath: /weka/nora-default
+        source:
+          weka: nora-default
+    resources:
+      gpuCount: 2
+    result:
+      path: /output
+    context:
+      priority: high
+      preemptible: false
+    envVars:
+      - name: TASKS
+        value: "simpleqa"
+      - name: NUM_EXAMPLES
+        value: "10"
+      - name: MAX_CONCURRENT
+        value: "10"
+      - name: SEARCH_MODEL
+        value: "hamishivi/Qwen3.5-9B"
+      - name: BROWSE_MODEL
+        value: "Qwen/Qwen3-8B"
+      - name: CONFIG_OVERRIDES
+        value: "use_browse_agent=true,search_agent_max_tool_calls=10,browse_tool_name=jina"
+      - name: HF_HOME
+        value: "/weka/nora-default/shashankg/.cache/huggingface"
+      # ---- API keys (Beaker secrets) ----
+      - name: SERPER_API_KEY
+        secret: shashankg_SERPER_API_KEY
+      - name: S2_API_KEY
+        secret: shashankg_S2_API_KEY
+      - name: JINA_API_KEY
+        secret: shashankg_JINA_API_KEY
+      - name: OPENAI_API_KEY
+        secret: shashankg_OPENAI_API_KEY
